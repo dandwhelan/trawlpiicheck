@@ -32,7 +32,7 @@ Every screenshot on this page uses made-up data.
 - **Expanded PII detection** — keyword-based patterns across 12 categories (legal, government ID, personal identifiers, contact info, tax/payroll, financial, health, employment, education, credentials, IT security) with density-weighted scoring. Patterns live in SQLite and are editable.
 - **Startup skip** — `data/*.json` files are hashed on startup; unchanged files are skipped (no reimport), keeping boot fast even with a large `data/` directory
 - **SQLite database** — all imported exports stored with full tree and PII signals; enables fast listing, searching, and querying across imports
-- **Dark / light mode** — toggle in the top nav; respects system preference on first visit
+- **Themes** — eight dark and five light, from the button in the top nav; Pine until something is picked
 - **Keyboard shortcuts** — `?` opens a cheatsheet; `g d / g s / g c` navigate to dashboard / settings / compare; `⌘K` or `/` focuses search
 - **Error boundary + toasts** — graceful error UI and non-blocking notifications
 - **Single-command startup** — `python3 app.py` serves the pre-built React frontend and API
