@@ -256,7 +256,8 @@ Frontend (`frontend/src/`):
   bzip2, xz, 7z and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
   every archive, and the listing in it is the one that is read: a `$MFT` before a
-  bodyfile before the only CSV. Zips open one level deep. `bodyRow` mirrors `_read_body` in
+  bodyfile before the only CSV. Zips open one level deep. A file alone in its archive is
+  the list, and is read in a second go if it was not kept (`onlyFile`). `bodyRow` mirrors `_read_body` in
   `backend/readers.py`, so change both. `tests/archives.py` writes made-up
   Deflate64, which Python cannot.
 - Sizes are written in thousands (`sizeText` in the worker, `size` in

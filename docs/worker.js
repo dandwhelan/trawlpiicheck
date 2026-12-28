@@ -909,7 +909,7 @@ window.JEB_WORKER = function jebWorker() {
         for (const s of OPEN ? await innerTars(await innerZips(members, opening), opening) : members) out.push(s);
       } else if (OPEN && OPEN.kind(magic) === "7z") {
         const again = (boxes) => sevenAgain(file, opening, boxes);
-        for (const s of await innerTars(await sevenFiles(file, opening), opening, again)) out.push(s);
+        for (const s of await innerTars(await onlyFile(await sevenFiles(file, opening), again), opening, again)) out.push(s);
       } else if (OPEN && (await isTar(file, magic))) {
         for (const s of await tarFiles(file, magic, opening, true)) out.push(s);
       } else {
@@ -999,6 +999,17 @@ window.JEB_WORKER = function jebWorker() {
     return (name) => BODYFILE.test(name) || placeOf(insideTar(name)).kind === "index";
   }
 
+  // A file by itself in an archive is what somebody wanted to send, most often the list, whatever it is called and
+  // however large. One that was not kept is read in a second go. A 7z that cannot be opened says why there.
+  async function onlyFile(list, bytesFor) {
+    const [s] = list;
+    if (list.length === 1 && !s.file && s.size > 0) {
+      s.file = (await bytesFor(list)).get(s) || null;
+      if (s.file) s.packed = s.size;
+    }
+    return list;
+  }
+
   // A .7z packs many files as one run, so what may be wanted later is kept in the one pass.
   async function sevenFiles(file, opening, want = wanted(), most = KEEP_READ) {
     let got;
@@ -1031,12 +1042,12 @@ window.JEB_WORKER = function jebWorker() {
     if (!deep) return list;
     const later = async (boxes) => {
       const names = new Map(boxes.map((s) => [s.path, s])), all = new Map();
-      const again = await OPEN.untar(await openSource({ file, ...how }, opening("Unpacking the archive inside it", file.size), MAX_TAR), (name) => names.has(name), MAX_INNER);
+      const again = await OPEN.untar(await openSource({ file, ...how }, opening("Unpacking the archive again", file.size), MAX_TAR), (name) => names.has(name), MAX_INNER);
       if (again.blob.size) await kept(again.blob);
       for (const f of again.files) if (f.at >= 0 && names.has(f.name)) all.set(names.get(f.name), again.blob.slice(f.at, f.at + f.size));
       return all;
     };
-    return innerTars(list, opening, later);
+    return innerTars(await onlyFile(list, later), opening, later);
   }
 
   // A Blob the browser had no room for is only found out when it is read.
