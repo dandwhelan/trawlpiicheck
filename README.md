@@ -222,7 +222,8 @@ cannot be added to it.
 <https://dandwhelan.github.io/trawlpiicheck/>. The file is read inside the browser
 tab and is not uploaded. It also reads a raw `$MFT` directly, and one in a zip, a
 zip in a zip, a `.7z`, a `.tar` (also packed as `.gz`, `.bz2` or `.xz`) or a dropped
-folder. A `.rar`, and anything with a password, has to be unpacked first. It has no
+folder. Any other list opens from those too, when it is the only file in there. A
+`.rar`, and anything with a password, has to be unpacked first. It has no
 copied-file status and no review log. Its rules are generated from the Python ones:
 
 ```bash
