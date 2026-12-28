@@ -7,8 +7,10 @@
     document.body.textContent = "Open this page in its own tab to use it.";
     return;
   }
-  const RULES = window.JEB_RULES;
   const $ = (id) => document.getElementById(id);
+  // The start page comes up with a few small scripts. Where the page has a <template id="rest">, the others are listed
+  // in it and come after (fetchRest). Until then ``here`` is false, and RULES and everything else they bring is missing.
+  let RULES = window.JEB_RULES, here = !$("rest"), coming = null, wanted = null;
   const { el, icon, num, size } = Visuals;
   // ``live`` is the listing that is open, which may be out of sight behind the start page. ``next`` is one being
   // read. ``pending`` is one from before a refresh that has not been read yet.
@@ -41,6 +43,49 @@
   }
 
   const screen = (name) => { for (const id of ["start", "working", "browser"]) $(id).hidden = id !== name; };
+
+  // ------------------------------------------------------------- the rest of the scripts
+  // They are all asked for at once and run in the order they are listed. One that did not come is asked for again the
+  // next time, and only that one: a script that ran must not run twice.
+  function fetchRest() {
+    if (here) return Promise.resolve();
+    if (coming) return coming;
+    const one = (listed) => new Promise((done, fail) => {
+      const script = el("script", { src: listed.getAttribute("src"), async: false });
+      script.onload = () => { listed.remove(); done(); };
+      script.onerror = () => { script.remove(); fail(); };
+      document.head.append(script);
+    });
+    coming = Promise.allSettled([...$("rest").content.querySelectorAll("script")].map(one)).then((all) => {
+      coming = null;
+      if (all.some((got) => got.status === "rejected")) throw new Error("Part of Trawl could not be loaded. Check the internet connection and try again.");
+      here = true;
+      settle();
+    });
+    return coming;
+  }
+  // Something is to be opened, which needs all of them. If they are not here yet it waits on the reading screen, where
+  // Cancel works. False when it was cancelled, something else was asked for meanwhile, or they did not come.
+  async function scriptsFor(name) {
+    if (here) return true;
+    const mine = wanted = {};
+    say("");
+    document.querySelector("dialog.welcome")?.close();
+    screen("working");
+    scrollTo(0, 0);
+    $("working-name").textContent = name;
+    $("progress").removeAttribute("value");
+    $("progress-text").textContent = "Getting Trawl ready";
+    $("progress-needs").textContent = "";
+    let why = "";
+    try { await fetchRest(); } catch (e) { why = e.message; }
+    if (wanted !== mine) return false;
+    wanted = null;
+    if (!why) { screen("start"); return true; }
+    startPage();
+    say(why);
+    return false;
+  }
 
   // Put a listing away for good: its worker and what is on the page.
   function dispose(job) {
@@ -262,9 +307,12 @@
     forgetIt();
     const gone = await Remember.wipe(settings);
     if (settings) {
-      countries = RULES.defaultRegions;
-      for (const box of $("countries").querySelectorAll("input")) box.checked = countries.includes(box.value);
-      showCountries();
+      toured = false;
+      if (here) {
+        countries = RULES.defaultRegions;
+        for (const box of $("countries").querySelectorAll("input")) box.checked = countries.includes(box.value);
+        showCountries();
+      }
       Look.pick("");
     }
     held = false;
@@ -297,6 +345,8 @@
     ["Make a list of the files", "One command does it, on Windows, Linux or a NAS. It copies names, sizes and dates, and opens nothing. The start page has each command, under How to get a listing."],
     ["Drop it on this page", "It is read inside this tab. Nothing is uploaded."],
     ["Start with the red folders", "Red is where the names look most sensitive. Open one to see which files and why, untick what does not matter, then download the list."]];
+  let toured = false;
+  try { toured = localStorage.getItem("trawl-tour-offered") === "1"; } catch { /* storage is off */ }
   function welcome() {
     const box = el("dialog", { className: "story welcome" });
     box.append(el("h2", {}, "How Trawl works"), el("p", {}, "It shows where personal data is likely to be on a server or drive, from the names of the files alone."),
@@ -305,7 +355,7 @@
         el("button", { type: "button", className: "main-button", onclick: () => { box.close(); load({ made: {}, tour: true }); } }, "Show me on made-up files"),
         el("button", { type: "button", onclick: () => box.close() }, "Skip")),
       el("p", { className: "small" }, "How it works, at the top of the start page, brings this back."));
-    box.addEventListener("close", () => { Explorer.toured.mark(); box.remove(); });
+    box.addEventListener("close", () => { toured = true; if (here) Explorer.toured.mark(); box.remove(); });
     document.body.append(box);
     box.showModal();
   }
@@ -333,7 +383,7 @@
     if (!was) return;
     asking = was;
     let real = [], handles = null;
-    const stale = () => asking !== was || next || (!tell && (pending !== was || live));
+    const stale = () => asking !== was || next || wanted || (!tell && (pending !== was || live));
     const trouble = (words, buttons) => tell ? tell(words, buttons) : card(was.label, words, [...buttons, ["Forget this", forgetIt]]);
     if (was.real) {
       handles = tell ? was.handles : was.handles ? await Remember.handles.get() : null;
@@ -369,6 +419,7 @@
 
   // Files someone has just chosen or dropped. After a refresh they may be the ones from before.
   async function chosenFiles(real, handles) {
+    if (!here && !(real.length && await scriptsFor(real[0].file.name))) return;
     if (!real.length) return;
     if (real.length === 1 && await isReview(real[0]).catch(() => false)) {
       if (live && !$("browser").hidden) return putReview(real[0].file);
@@ -387,7 +438,11 @@
 
   // ``real`` is the files that were chosen, as { file, path }, and ``handles`` points to all of them or is null.
   // ``made`` is the made-up listing they are on top of, if any. ``was`` is what to carry on from.
-  function load({ real = [], handles = null, made = null, was = null, note = "", tour = false }) {
+  function load(what) {
+    if (here) begin(what);
+    else scriptsFor(what.was?.label || what.real?.[0]?.file.name || "The made-up data").then((ready) => { if (ready) begin(what); });
+  }
+  function begin({ real = [], handles = null, made = null, was = null, note = "", tour = false }) {
     const files = [...madeFiles(made), ...real];
     if (!files.length) return;
     say("");
@@ -436,6 +491,7 @@
     next = null;
   }
   function cancel() {
+    if (wanted) { wanted = null; startPage(); return; }
     const job = next;
     if (!job) return;
     dropNext();
@@ -453,31 +509,34 @@
   }
 
   // The chosen countries are remembered in this browser only.
-  const known = new Set(RULES.regions.map(([code]) => code));
-  let countries = RULES.defaultRegions;
-  try {
-    const saved = JSON.parse(localStorage.getItem("jeb-countries"));
-    if (Array.isArray(saved)) countries = saved.filter((code) => known.has(code));
-  } catch { /* storage is off, or holds something else */ }
+  let known = new Set(), countries = [];
   function showCountries() {
     const names = RULES.regions.filter(([code]) => countries.includes(code)).map(([, name]) => name);
     $("countries-now").textContent = names.length ? names.join(", ") : "none, general terms only";
   }
-  for (const continent of new Set(RULES.regions.map((r) => r[2]))) {
-    const group = el("fieldset", {}, el("legend", {}, continent));
-    for (const [code, name, where] of RULES.regions) {
-      if (where !== continent) continue;
-      const box = el("input", { type: "checkbox", value: code, checked: countries.includes(code) });
-      box.onchange = () => {
-        countries = RULES.regions.map(([c]) => c).filter((c) => c === code ? box.checked : countries.includes(c));
-        try { localStorage.setItem("jeb-countries", JSON.stringify(countries)); } catch { /* not remembered */ }
-        showCountries();
-      };
-      group.append(el("label", { className: "check" }, box, name));
+  function drawCountries() {
+    known = new Set(RULES.regions.map(([code]) => code));
+    countries = RULES.defaultRegions;
+    try {
+      const saved = JSON.parse(localStorage.getItem("jeb-countries"));
+      if (Array.isArray(saved)) countries = saved.filter((code) => known.has(code));
+    } catch { /* storage is off, or holds something else */ }
+    for (const continent of new Set(RULES.regions.map((r) => r[2]))) {
+      const group = el("fieldset", {}, el("legend", {}, continent));
+      for (const [code, name, where] of RULES.regions) {
+        if (where !== continent) continue;
+        const box = el("input", { type: "checkbox", value: code, checked: countries.includes(code) });
+        box.onchange = () => {
+          countries = RULES.regions.map(([c]) => c).filter((c) => c === code ? box.checked : countries.includes(c));
+          try { localStorage.setItem("jeb-countries", JSON.stringify(countries)); } catch { /* not remembered */ }
+          showCountries();
+        };
+        group.append(el("label", { className: "check" }, box, name));
+      }
+      $("countries").append(group);
     }
-    $("countries").append(group);
+    showCountries();
   }
-  showCountries();
 
 
   // What reading takes, when it is a lot. No browser says how much memory is free, and only some say about how much there is.
@@ -741,6 +800,13 @@
   $("cancel").onclick = cancel;
   $("demo").onclick = () => load({ made: {} });
 
+  // Once, when every script is here: what the start page could not show or do without them.
+  function settle() {
+    RULES = window.JEB_RULES;
+    if (toured) Explorer.toured.mark();
+    drawCountries();
+  }
+
   $("brand").prepend(Visuals.logo());
   $("drop-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
   $("working-art").append(Visuals.folderArt([1, 1, 1, 0, 0]));
@@ -748,6 +814,7 @@
   const show = Visuals.dots($("show"), window.JEB_SAMPLE.cells, null);
   $("show-choice").append(Visuals.choice("Group the dots by", [["severity", "Sensitivity"], ["rule", "Type"], ["year", "Year"]], "severity", show.group));
 
+  if (here) settle();
   // Carry on from before a refresh.
   if (!depth()) history.replaceState(HOME, "");
   Remember.handles.sweep();
@@ -759,9 +826,13 @@
     if (!pending.aside && (!pending.real || pending.handles)) resume(false);
   } else {
     toHome();
-    if (!Explorer.toured.was()) welcome();
+    if (!toured) welcome();
   }
   readList();
+  // The rest is fetched when the start page is up, so that it never waits for it. If that fails, the next press tries again.
+  const after = () => setTimeout(() => fetchRest().catch(() => {}));
+  if (document.readyState === "complete") after();
+  else addEventListener("load", after);
 
   if (!window.DecompressionStream) say("This browser is old. Zip and gzip files will not open. Use a current Chrome, Edge or Firefox.");
 })();

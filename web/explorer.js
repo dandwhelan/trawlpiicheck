@@ -525,7 +525,7 @@ window.Explorer = (() => {
     // worked out once the element is on the page and again when the width changes.
     const whole = new WeakMap(), ruler = document.createElement("canvas").getContext("2d"), widths = new Map();
     let rulerFont = "", fitted = 0;
-    const pathLine = (path, tag = "small") => { const node = el(tag, { className: "path-line" }); whole.set(node, path); return node; };
+    const pathLine = (path, tag = "small") => { const node = el(tag, { className: "path-line" }); whole.set(node, V.readable(path)); return node; };
     function linesFor(text, room) {
       let lines = 1, used = 0;
       for (const piece of text.split(/(?<=[\\ ])/)) { // where the browser can break it
@@ -644,6 +644,7 @@ window.Explorer = (() => {
       total.textContent = known !== null ? plural(known, "file") : place.querySelector(".more") ? "First " + num(got()) + " shown. Scroll for more." : plural(got(), "file");
       if (!got()) place.append(el("tr", {}, el("td", { colSpan: 4, className: "empty" }, "No files match.")));
     }
+
 
     async function hot(mine) {
       const now = at(), { folders } = await source.hot({ folder: 0, severity: now.severity });

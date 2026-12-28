@@ -12,7 +12,7 @@
 // Storage can be off or full. Every call here then answers "nothing" or "no".
 window.Remember = (() => {
   const TAB = "trawl-tab", PLACE = "trawl-place", DB = "trawl", STORE = "handles", LIST = "recent", DAY = 864e5, WEEK = 7 * DAY, MOST = 10, MOST_FILES = 200000;
-  const SETTINGS = ["jeb-countries", "trawl-tour-offered", "trawl-look", "trawl-shade"];
+  const SETTINGS = ["jeb-countries", "trawl-tour-offered", "trawl-look", "trawl-shade", "trawl-light"];
 
   let id = "";
   function tab() {
