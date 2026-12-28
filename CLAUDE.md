@@ -89,14 +89,15 @@ Backend (split from the old `app.py` monolith):
   files with no build step. Edit the copies in `web/`, then run
   `python3 tools/build_static.py`, which copies them to `docs/` and
   `frontend/public/` (Vite copies that folder back to `web/`).
-- `web/look.js` — light, dark and the dark shades, and the button for them on
-  every page. It is loaded in each page's head and puts `data-look` (the shade)
+- `web/look.js` — the themes (`DARKS` and `LIGHTS`), and the button for them on
+  every page. It is loaded in each page's head and puts `data-look` (the theme)
   and `data-dark` on `<html>`; the style sheets never ask the device themselves.
   A page wears Pine (`DARK`) until somebody picks something; `device` follows the
-  device. The shades are variables at the top of `web/explorer.css`, and the local app's
-  own page gets a copy (`frontend/src/shades.css`, generated). Use the variables,
-  not fixed colours. A new shade needs its block there and a row in `LOOKS`;
-  `tests/test_looks.py` checks its contrast.
+  device, and the button goes between the last dark and the last light one. The
+  themes are variables at the top of `web/explorer.css`, and the local app's own
+  page gets a copy (`frontend/src/shades.css`, generated), so run `npm run build`
+  after a change there. Use the variables, not fixed colours. A new theme needs its
+  block there and a row in `DARKS` or `LIGHTS`; `tests/test_looks.py` checks its contrast.
 - `web/review.{html,js}` — the listings page: import, menus and the `source`
   that calls the API. Copied the same way.
 - `docs/` — browser-only version for static hosting. `docs/patterns.js` is
@@ -251,8 +252,8 @@ Frontend (`frontend/src/`):
   in `docs/worker.js` mirror the Python, so change both. A roll-up row must
   list exactly the files it counted. `contents.form_sql` is the size bands as
   SQL and is tested against `contents.band`.
-- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar
-  and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
+- `docs/unpack.js` opens what the browser cannot: Deflate64 (zip method 9), tar,
+  bzip2, xz, 7z and bodyfiles. `docs/app.js` puts it into the worker as `TRAWL_OPEN`; an
   offline copy has none, so the worker checks `OPEN` first. `sourcesOf` lays out
   every archive, and the listing in it is the one that is read: a `$MFT` before a
   bodyfile before the only CSV. Zips open one level deep. `bodyRow` mirrors `_read_body` in

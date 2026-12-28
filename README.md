@@ -110,12 +110,14 @@ asked once, and **How it works** on the start page brings the welcome back.
 
 ### Light and dark
 
-The sun or moon button at the top goes between light and dark. The arrow beside
-it has four dark shades, none of them black: Slate, Graphite, Pine and Plum. Pine
-is worn until something is picked. **Same as this device** follows the device.
-The choice is remembered in that browser.
+The sun or moon button at the top goes between the last dark and the last light
+theme you wore. The arrow beside it lists them all. Eight are dark, none of them
+black: Pine, Slate, Graphite, Plum, Ocean, Indigo, Wine and Cocoa. Five are light:
+Daylight, Paper, Sage, Lilac and High contrast. Pine is worn until something is
+picked. **Same as this device** follows the device. The choice is remembered in
+that browser.
 
-![The file browser in Pine, with the list of shades open](screenshots/shades.jpg)
+![The file browser in Pine, with the list of themes open](screenshots/shades.jpg)
 
 ### Reading the results
 
@@ -219,8 +221,9 @@ cannot be added to it.
 `docs/` holds a version with no server at all, on GitHub Pages at
 <https://dandwhelan.github.io/trawlpiicheck/>. The file is read inside the browser
 tab and is not uploaded. It also reads a raw `$MFT` directly, and one in a zip, a
-zip in a zip, a `.tar.gz` or a dropped folder. It has no copied-file status and
-no review log. Its rules are generated from the Python ones:
+zip in a zip, a `.7z`, a `.tar` (also packed as `.gz`, `.bz2` or `.xz`) or a dropped
+folder. A `.rar`, and anything with a password, has to be unpacked first. It has no
+copied-file status and no review log. Its rules are generated from the Python ones:
 
 ```bash
 python3 tools/build_static.py

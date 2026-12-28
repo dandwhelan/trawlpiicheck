@@ -906,11 +906,14 @@ window.JEB_WORKER = function jebWorker() {
       if (no) throw new ListingError(no);
       if (magic.length >= 4 && u32(magic, 0) === 0x04034b50) {
         const members = (await zipDirectory(file)).map((m) => ({ path: m.name, size: m.size, packed: m.packed, when: m.when, zip: file, m }));
-        for (const s of OPEN ? await innerZips(members, opening) : members) out.push(s);
+        for (const s of OPEN ? await innerTars(await innerZips(members, opening), opening) : members) out.push(s);
+      } else if (OPEN && OPEN.kind(magic) === "7z") {
+        const again = (boxes) => sevenAgain(file, opening, boxes);
+        for (const s of await innerTars(await sevenFiles(file, opening), opening, again)) out.push(s);
       } else if (OPEN && (await isTar(file, magic))) {
-        for (const s of await tarFiles(file, magic, opening)) out.push(s);
+        for (const s of await tarFiles(file, magic, opening, true)) out.push(s);
       } else {
-        out.push({ path: path || file.name || "", size: file.size, packed: file.size, file, gzip: magic[0] === 0x1f && magic[1] === 0x8b,
+        out.push({ path: path || file.name || "", size: file.size, packed: file.size, file, ...squeezed(magic),
           when: file.lastModified ? new Date(file.lastModified).toISOString().slice(0, 19).replace("T", " ") : "" });
       }
     }
@@ -941,38 +944,99 @@ window.JEB_WORKER = function jebWorker() {
     return out;
   }
 
-  // The start of a tar, gzipped or not.
+  // UAC's own archive is often packed once more, beside its log, before somebody sends it. Tars inside what was opened are
+  // opened too, one level deep, when there is no collection around them and there is one inside. Any other stays a file in the list.
+  const MOST_TARS = 20;
+  const gathered = (list) => list.some((s) => BODYFILE.test(s.path) || placeOf(s.inside || s.path).kind === "index");
+  // ``bytesFor`` gives the bytes of those that were not kept when the archive around them was read.
+  async function innerTars(files, opening, bytesFor) {
+    const boxes = files.filter((s) => /\.(?:tgz|tbz2?|txz|tar(?:\.(?:gz|bz2|xz))?)$/i.test(s.path) && s.size > 0 && (s.tar || !s.inside) && !(s.m && s.m.flags & 1));
+    if (!boxes.length || boxes.length > MOST_TARS || boxes.reduce((n, s) => n + s.size, 0) > MAX_INNER || gathered(files)) return files;
+    const later = boxes.filter((s) => s.tar && !s.file), got = later.length ? await bytesFor(later) : new Map(), out = files.filter((s) => !boxes.includes(s)), found = [];
+    for (const box of boxes) {
+      let list = [];
+      try {
+        const blob = box.file || got.get(box) || (box.zip ? await kept(await OPEN.toBlob(await openSource(box, opening("Unpacking the archive inside the zip", box.packed), MAX_INNER))) : null);
+        const magic = blob && await bytesOf(blob.slice(0, 512));
+        if (blob && await isTar(blob, magic)) list = await tarFiles(blob, magic, opening, false);
+      } catch (e) { L.warnings.push(`${box.path.split("/").pop()}, an archive inside this one, could not be opened. It is damaged or cut short.`); }
+      if (!gathered(list)) { out.push(box); continue; }
+      found.push(box.path.split("/").pop());
+      for (const s of list) out.push({ ...s, path: box.path + "/" + s.path });
+    }
+    // Two machines on one time line would be wrong, as with zips.
+    if (found.length > 1) throw new ListingError(`This archive holds ${found.length} collections (${found.slice(0, 4).join(", ")}). They may be from different machines, so unpack it and open one at a time.`);
+    return out;
+  }
+
+  // How one file by itself is packed, or null when it is not.
+  function squeezed(magic) {
+    if (magic[0] === 0x1f && magic[1] === 0x8b) return { gzip: true };
+    const how = OPEN ? OPEN.kind(magic) : "";
+    return how === "xz" || how === "bzip2" ? { squeeze: how } : null;
+  }
+
+  // The start of a tar, packed or not.
   async function isTar(file, magic) {
-    if (magic[0] !== 0x1f || magic[1] !== 0x8b) return OPEN.isTar(magic);
+    const how = squeezed(magic);
+    if (!how) return OPEN.isTar(magic);
     const parts = [];
     let have = 0;
     try {
-      const next = await openSource({ file, gzip: true }, () => {});
+      const next = await openSource({ file, ...how }, () => {});
       for (let chunk; have < 512 && (chunk = await next());) { parts.push(chunk); have += chunk.length; }
     } catch (e) { return false; } // it is damaged, which is said when it is read
     return OPEN.isTar(join(parts, have));
   }
 
+
   // UAC's folder for the machine's own files is not part of their paths. Its bodyfile is the list of every file.
   const insideTar = (name) => name.replace(/^(?:\.\/)?(?:\[root\]\/)?/, "");
   const BODYFILE = /(?:^|\/)bodyfile\/bodyfile\.txt$/;
 
-  // A gzipped tar can only be read from start to end, so what may be wanted later is kept as it goes by. The files
+  // Which files are kept from an archive that can only be read from start to end.
+  function wanted() {
+    return (name) => BODYFILE.test(name) || placeOf(insideTar(name)).kind === "index";
+  }
+
+  // A .7z packs many files as one run, so what may be wanted later is kept in the one pass.
+  async function sevenFiles(file, opening, want = wanted(), most = KEEP_READ) {
+    let got;
+    try { got = await OPEN.sevenZip(file, want, most, opening("Unpacking the archive", file.size)); }
+    catch (e) { throw e instanceof RangeError || e instanceof ListingError ? e : new ListingError(e.message); }
+    if (got.blob.size) await kept(got.blob);
+    if (got.why && !L.warnings.includes(got.why)) L.warnings.push(got.why);
+    return got.files.map((f) => ({ path: f.name, inside: insideTar(f.name), size: f.size, packed: f.at < 0 ? 0 : f.size, when: f.when, file: f.at < 0 ? null : got.blob.slice(f.at, f.at + f.size), tar: true }));
+  }
+  // The archives inside it that were not kept the first time.
+  async function sevenAgain(file, opening, boxes) {
+    const by = new Map(boxes.map((s) => [s.path, s])), all = new Map();
+    for (const s of await sevenFiles(file, opening, (name) => by.has(name), MAX_INNER)) if (s.file && by.has(s.path)) all.set(by.get(s.path), s.file);
+    return all;
+  }
+
+  // A packed tar can only be read from start to end, so what may be wanted later is kept as it goes by. The files
   // of a plain one are read from where they are.
-  async function tarFiles(file, magic, opening) {
-    const gzip = magic[0] === 0x1f && magic[1] === 0x8b;
+  async function tarFiles(file, magic, opening, deep) {
+    const how = squeezed(magic), gzip = !!how, want = gzip ? wanted() : () => false;
     const onRead = opening("Unpacking the archive", file.size);
-    const want = (name) => {
-      if (!gzip) return false;
-      return BODYFILE.test(name) || placeOf(insideTar(name)).kind === "index";
-    };
-    const got = await OPEN.untar(await openSource({ file, gzip }, onRead, MAX_TAR), want, KEEP_READ);
+    const got = await OPEN.untar(await openSource({ file, ...how }, onRead, MAX_TAR), want, KEEP_READ);
     if (gzip && got.blob.size) await kept(got.blob);
     if (got.short) L.warnings.push("The archive is damaged or cut short, so files are missing. What came before that was read.");
-    return got.files.map((f) => {
+    const list = got.files.map((f) => {
       const at = gzip ? f.at : f.from, bytes = at < 0 ? null : (gzip ? got.blob : file).slice(at, at + f.size);
       return { path: f.name, inside: insideTar(f.name), size: f.size, packed: bytes ? f.size : 0, when: f.when, file: bytes, tar: true };
     });
+    // Those that are wanted after all are read in a second go: most archives have none.
+    if (!deep) return list;
+    const later = async (boxes) => {
+      const names = new Map(boxes.map((s) => [s.path, s])), all = new Map();
+      const again = await OPEN.untar(await openSource({ file, ...how }, opening("Unpacking the archive inside it", file.size), MAX_TAR), (name) => names.has(name), MAX_INNER);
+      if (again.blob.size) await kept(again.blob);
+      for (const f of again.files) if (f.at >= 0 && names.has(f.name)) all.set(names.get(f.name), again.blob.slice(f.at, f.at + f.size));
+      return all;
+    };
+    return innerTars(list, opening, later);
   }
 
   // A Blob the browser had no room for is only found out when it is read.
@@ -1013,11 +1077,16 @@ window.JEB_WORKER = function jebWorker() {
       if (unpacked > most) throw new ListingError("The unpacked file is too large.");
       return result.value;
     };
-    if (!s.zip || s.m.method !== 9) return next;
-    const inflated = OPEN.inflate64(next, s.m.size); // Deflate64, which the browser cannot unpack by itself
+    // Deflate64, xz and bzip2, which the browser cannot unpack by itself.
+    const inflated = s.zip ? s.m.method === 9 && OPEN.inflate64(next, s.m.size) : s.squeeze === "xz" ? OPEN.unxz(next) : s.squeeze === "bzip2" ? OPEN.bunzip(next) : null;
+    if (!inflated) return next;
+    let n = 0;
     return async () => {
-      try { return await inflated(); }
-      catch (e) { throw e instanceof ListingError ? e : new ListingError(e.message); }
+      let got;
+      try { got = await inflated(); }
+      catch (e) { throw e instanceof ListingError || e instanceof RangeError ? e : new ListingError(e.message); }
+      if (got && s.squeeze && (n += got.length) > most) throw new ListingError("The unpacked file is too large.");
+      return got;
     };
   }
 
@@ -1148,6 +1217,7 @@ window.JEB_WORKER = function jebWorker() {
       if (base >= 0 && recSize.get(base) < 0 && !(recFlags.get(n) & 2) === !(recFlags.get(base) & 2)) recSize.set(base, recSize.get(n));
     }
 
+
     // Chain each record's names, in order.
     const first = new Int32Array(records).fill(-1), after = new Int32Array(linkRec.length);
     for (let i = linkRec.length - 1; i >= 0; i--) {
@@ -1242,6 +1312,8 @@ window.JEB_WORKER = function jebWorker() {
   }
 
 
+
+
   // ---------------------------------------------------------------- loading
 
   const FORMATS = { raw: "Raw NTFS $MFT", mft: "MFTECmd $MFT CSV", chainsaw: "Chainsaw $MFT CSV", csv: "CSV file list", json: "JSON export", dir: "dir /s output",
@@ -1307,7 +1379,7 @@ window.JEB_WORKER = function jebWorker() {
     if (!sources.length) throw new ListingError("That zip has no files in it.");
     for (const s of sources) {
       Object.assign(s, placeOf(s.inside || s.path));
-      if (s.tar && s.file && BODYFILE.test(s.path)) s.kind = "index";
+      if (BODYFILE.test(s.path) && (s.file || !s.tar)) s.kind = "index";
     }
     // One file is the listing. In a zip or a folder it has to be found.
     const plain = sources.length === 1;
@@ -1347,7 +1419,8 @@ window.JEB_WORKER = function jebWorker() {
     if (index) {
       format = await readListing(index, includeDeleted, onRead);
       checked = extra;
-    } else {
+    }
+    if (!index) {
       for (const s of sources) addFile(s.folder, s.name, s.size, s.when, "", null);
       L.warnings.push("There is no list of files in this archive, so these are the files in the archive itself.");
     }
@@ -1725,13 +1798,18 @@ window.JEB_WORKER = function jebWorker() {
     }) };
   }
 
+  // What was typed, without the drive in front of a path: most records and many lists have the path and not the drive.
+  const withoutDrive = (q) => q.trim().replace(/^[a-z]:\\(?=.)/i, "");
+
   // Positions in L.sorted that pass the filters. Kept for paging.
   function matches(f) {
     const key = JSON.stringify([f.folder, !!f.direct, f.severity, f.rule, f.category, f.form, f.year, f.evidence, f.filetype, f.q, f.sort, !!f.desc, f.opened, f.level]);
     if (L.cache && L.cache.key === key) return L.cache.found;
     const from = L.start[f.folder], to = L.start[(f.direct ? f.folder : L.end[f.folder]) + 1];
-    const q = f.q.toLowerCase();
+    const q = withoutDrive(f.q).toLowerCase();
     const inPath = q ? L.paths.map((p) => p.toLowerCase().includes(q)) : null;
+    // A whole path: the end of it is in the name, and the start in the folder. As listings._file_filter.
+    const cut = q.lastIndexOf("\\"), tail = q.slice(cut + 1), ends = cut >= 0 ? L.paths.map((p) => p.toLowerCase().endsWith(q.slice(0, cut))) : null;
     const found = new Int32Array(to - from), last = new Date().getUTCFullYear() + 1;
     // Last opened between two days, as "2024-03-13..2024-03-14".
     let openFrom = 0, openTo = 0;
@@ -1757,7 +1835,7 @@ window.JEB_WORKER = function jebWorker() {
       if (f.evidence === "name" && L.evidence.a[i] !== 1 && L.evidence.a[i] !== 3) continue;
       if (f.evidence === "folder" && L.evidence.a[i] !== 2) continue;
       if (f.filetype && (kindOf.get(splitExt(L.names.get(i))[1]) || "other") !== f.filetype) continue;
-      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q)) continue;
+      if (q && !inPath[L.folder.a[i]] && !L.names.get(i).toLowerCase().includes(q) && !(ends && ends[L.folder.a[i]] && L.names.get(i).toLowerCase().startsWith(tail))) continue;
       found[n++] = i;
     }
     L.cache = { key, found: inOrder(found.subarray(0, n), f.sort, f.desc) };
