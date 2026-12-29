@@ -69,6 +69,7 @@ window.JEB_WORKER = function jebWorker() {
 
   let R, RX, vrmAll, extensions, firstNames, notSurnames, index, kindOf, bandsOf, fitting, maxWords = 1;
 
+
   function setRules(rules) {
     R = rules;
     RX = {};
@@ -366,6 +367,12 @@ window.JEB_WORKER = function jebWorker() {
 
   // The year from 2024-01-31, or from a date written 31/1/2024 or 1/31/2024.
   function yearOf(date) {
+    // Nearly every date starts with "2024-", and a drive has millions of them.
+    if (date.charCodeAt(4) === 45) {
+      let year = 0;
+      for (let i = 0; i < 4 && year >= 0; i++) { const digit = date.charCodeAt(i) - 48; year = digit >= 0 && digit <= 9 ? year * 10 + digit : -1; }
+      if (year >= 1000 && year < 3000) return year;
+    }
     const m = /^(?:([12]\d{3})[-/.]|\d{1,2}[/.-]\d{1,2}[/.-]([12]\d{3}))/.exec(date);
     return m ? Number(m[1] || m[2]) : 0;
   }
@@ -377,7 +384,19 @@ window.JEB_WORKER = function jebWorker() {
     const s = Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 1000;
     return s > 0 && s < 4294967296 ? s : 0;
   }
-  const stampOf = (s) => (s ? new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ") : "");
+  // Seconds as "2024-03-13 22:02:11". A drive has millions of times on a few thousand days, so the days are kept.
+  const DAYS = new Map(), TWO = Array.from({ length: 60 }, (_, n) => (n < 10 ? "0" : "") + n);
+  function written(s) {
+    if (!(s >= 0 && s < 253402300800)) return new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    const day = Math.floor(s / 86400), left = s - day * 86400;
+    let date = DAYS.get(day);
+    if (date === undefined) {
+      if (DAYS.size >= 20000) DAYS.clear();
+      DAYS.set(day, date = new Date(day * 864e5).toISOString().slice(0, 10) + " ");
+    }
+    return date + TWO[Math.floor(left / 3600)] + ":" + TWO[Math.floor(left / 60) % 60] + ":" + TWO[Math.floor(left % 60)];
+  }
+  const stampOf = (s) => (s ? written(s) : "");
 
 
   function addFile(folder, name, size, modified, status, more) {
@@ -392,15 +411,19 @@ window.JEB_WORKER = function jebWorker() {
     const c = classify(L.info[f], name, false);
     L.names.push(name);
     L.modified.push(modified);
-    L.year.push(yearOf(modified));
-    L.folder.push(f);
-    L.size.push(size);
-    L.severity.push(c.severity);
-    L.rule.push(c.rule);
-    L.evidence.push(c.evidence);
-    L.why.push(c.why);
-    L.status.push(number);
-    L.accessed.push(more ? secondsOf(more.accessed) : 0);
+    // Written where each goes and not with push: one function that writes to arrays of so many kinds is slow, and this is every file.
+    const { year, folder: into, size: sizes, severity, rule, evidence, why, status: known, accessed } = L, at = sizes.length;
+    if (at === sizes.a.length) for (const all of [year, into, sizes, severity, rule, evidence, why, known, accessed]) all.grow(at + 1);
+    year.a[at] = yearOf(modified);
+    into.a[at] = f;
+    sizes.a[at] = size;
+    severity.a[at] = c.severity;
+    rule.a[at] = c.rule;
+    evidence.a[at] = c.evidence;
+    why.a[at] = c.why;
+    known.a[at] = number;
+    accessed.a[at] = !more ? 0 : more.opened !== undefined ? more.opened : secondsOf(more.accessed);
+    year.length = into.length = sizes.length = severity.length = rule.length = evidence.length = why.length = known.length = accessed.length = at + 1;
     if (L.names.length > 20e6) throw new ListingError("More than 20 million files. Split the listing.");
   }
 
@@ -1134,10 +1157,11 @@ window.JEB_WORKER = function jebWorker() {
     const linkName = new Strings();
     let damaged = 0, hugeSizes = 0, records = 0;
     const utf16 = new TextDecoder("utf-16le", { ignoreBOM: true });
-    const seconds = (b, o) => { // FILETIME to Unix seconds, or Infinity
-      const t = (BigInt(u32(b, o + 4)) << 32n) | BigInt(u32(b, o));
-      if (!t) return Infinity;
-      const s = Number(t / 10000000n) - 11644473600;
+    // FILETIME to Unix seconds, or Infinity. 2^32 is 429 times ten million and 4967296 more, so no step is too large for a number.
+    const seconds = (b, o) => {
+      const low = u32(b, o), high = u32(b, o + 4);
+      if (!(low || high) || high >= 0x40000000) return Infinity; // no time, or one after the year 9999
+      const s = high * 429 + Math.floor((high * 4967296 + low) / 1e7) - 11644473600;
       return s < 253402300800 ? s : Infinity;
     };
     const size64 = (b, o) => {
@@ -1276,7 +1300,7 @@ window.JEB_WORKER = function jebWorker() {
       return prefix;
     }
 
-    const stamp = (s) => s === Infinity ? "" : new Date(s * 1000).toISOString().slice(0, 19).replace("T", " ");
+    const stamp = (s) => s === Infinity ? "" : written(s);
     for (let n = 0; n < records; n++) {
       if (!(n & 4095)) onRead.checking(n / records);
       if (first[n] < 0 || !(recFlags.get(n) & 1)) continue;
@@ -1298,12 +1322,13 @@ window.JEB_WORKER = function jebWorker() {
         const key = folder + "\\" + name;
         if (seen.has(key)) continue;
         seen.add(key);
-        addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", { accessed: stampOf(recAccessed.get(n)) });
+        addFile(folder, name, Math.max(0, recSize.get(n)), stamp(recTime.get(n)), "", { opened: recAccessed.get(n) });
       }
     }
     if (damaged) L.warnings.push(damaged.toLocaleString("en-GB") + " damaged records or attributes were skipped, so some files may be missing.");
     if (hugeSizes) L.warnings.push(hugeSizes.toLocaleString("en-GB") + " files have an impossible size. It is shown as 0.");
   }
+
 
 
   // Where a collected file came from, and what kind it is. Collectors keep the path, each under folders of

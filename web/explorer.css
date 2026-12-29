@@ -114,6 +114,11 @@ svg .v3, svg .v2, svg .v1, svg .v0, svg .vx { fill:var(--c); }
 .main-button:hover { filter:brightness(1.1); }
 .link { color:var(--accent); text-decoration:underline; }
 
+/* Scroll bars in the theme's own colours: a thin rounded bar with no arrows, darker under the pointer. Firefox has only the second way. */
+::-webkit-scrollbar { width:12px; height:12px; } ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background:transparent; }
+::-webkit-scrollbar-thumb { min-height:44px; border:3px solid transparent; border-radius:8px; background:color-mix(in srgb, var(--ink) 34%, transparent) padding-box; } ::-webkit-scrollbar-thumb:hover { background-color:color-mix(in srgb, var(--ink) 52%, transparent); } ::-webkit-scrollbar-thumb:active { background-color:var(--accent); }
+@supports not selector(::-webkit-scrollbar) { html, .explorer * { scrollbar-width:thin; scrollbar-color:color-mix(in srgb, var(--ink) 34%, transparent) transparent; } }
+
 /* ---- the window ---- */
 .explorer { height:100vh; height:100dvh; display:grid; grid-template:auto auto auto minmax(0,1fr) auto / minmax(0,1fr); background:var(--chrome); }
 .titlebar { display:flex; align-items:center; gap:14px; padding:10px 16px 6px; min-height:54px; }
