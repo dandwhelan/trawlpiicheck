@@ -175,10 +175,12 @@ window.Explorer = (() => {
     // ------------------------------------------------------------ moving about
 
     const at = () => stack[pos] || { place: "folder", folder: 0 };
+    // What scrolls: the page.
+    const rolls = () => main;
     // Names stay in this tab's memory. The browser's own history only gets a number.
     function go(next, replace) {
       if (replace && pos >= 0) stack[pos] = next;
-      else { if (pos >= 0) stack[pos].top = main.scrollTop; stack = stack.slice(0, pos + 1); stack.push(next); pos++; }
+      else { if (pos >= 0) stack[pos].top = rolls().scrollTop; stack = stack.slice(0, pos + 1); stack.push(next); pos++; }
       history[replace || !pos ? "replaceState" : "pushState"]({ key, pos }, "");
       app.classList.remove("side-open");
       paintPanes();
@@ -196,7 +198,7 @@ window.Explorer = (() => {
     const onPop = (e) => {
       if (!app.isConnected || !here) return;
       if (e.state?.home) return; // the page's own entry, underneath the listing's first one
-      at().top = main.scrollTop;
+      at().top = rolls().scrollTop;
       // An entry left by an earlier listing: make it ours, so Back and Forward keep working.
       if (e.state?.key !== key) return history.replaceState({ key, pos }, "");
       pos = Math.max(0, Math.min(e.state.pos, stack.length - 1)); // a refresh keeps only so many places ahead
@@ -214,7 +216,7 @@ window.Explorer = (() => {
     function note() {
       if (!changed) return;
       clearTimeout(noting);
-      noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = main.scrollTop; changed(snapshot()); } }, 400);
+      noting = setTimeout(() => { if (app.isConnected && pos >= 0) { at().top = rolls().scrollTop; changed(snapshot()); } }, 400);
     }
     const readChoices = async () => { if (changed && source.choices) { const { ticks } = await source.choices({}); chosenByHand = { ticks }; note(); } };
     main.addEventListener("scroll", note, { passive: true });
@@ -237,7 +239,7 @@ window.Explorer = (() => {
     }
 
     async function show(moved) {
-      const mine = ++turn, top = main.scrollTop;
+      const mine = ++turn, top = rolls().scrollTop;
       const timer = setTimeout(() => app.classList.add("busy"), 150);
       try {
         let next = await source.folders({ parent: at().folder });
@@ -251,7 +253,11 @@ window.Explorer = (() => {
         if (mine !== turn) return;
         paintDetails();
         await repaint();
-        if (mine === turn) { main.scrollTop = moved ? at().top || 0 : top; note(); }
+        if (mine === turn) {
+          const roll = rolls(), to = (moved ? at().top : top) || 0;
+          if (to || roll === main) roll.scrollTop = to; // the list has found its own place already
+          note();
+        }
       } finally {
         clearTimeout(timer);
         if (mine === turn) app.classList.remove("busy");
