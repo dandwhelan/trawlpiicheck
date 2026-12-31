@@ -125,14 +125,15 @@ window.Remember = (() => {
     try { for (const key of [TAB, PLACE]) sessionStorage.removeItem(key); } catch { /* storage is off */ }
     id = "";
     try { if (settings) for (const key of SETTINGS) localStorage.removeItem(key); } catch { /* storage is off */ }
-    return new Promise((resolve) => {
+    const away = (name) => new Promise((resolve) => {
       const stuck = setTimeout(() => resolve(false), 3000), give = (gone) => { clearTimeout(stuck); resolve(gone); };
       try {
-        const going = indexedDB.deleteDatabase(DB); // waits for a tab that is using it
+        const going = indexedDB.deleteDatabase(name); // waits for a tab that is using it
         going.onsuccess = () => give(true);
         going.onerror = () => give(false);
       } catch { give(true); }
     });
+    return Promise.all([DB].map(away)).then((gone) => gone.every(Boolean));
   }
 
   const byPath = (files) => files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
