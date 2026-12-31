@@ -320,7 +320,7 @@
     scrollTo(0, 0);
     say(gone ? "Cleared. Trawl keeps nothing of what you opened in this browser." : "The browser did not let go of the list. Close the other tabs that have Trawl open, then try again.", true);
   }
-  function askToClear() {
+  async function askToClear() {
     const too = el("input", { type: "checkbox" }), box = el("dialog", { className: "story space" });
     const listed = recents.length, open = live && live.label;
     box.append(el("h2", {}, "Clear what Trawl keeps"),

@@ -51,10 +51,12 @@ class RememberTest(unittest.TestCase):
         self.assertIsNone(trimmed["none"])
 
     def test_clearing_takes_everything_and_settings_only_when_asked(self):
-        kept = {"gone": True, "databases": ["trawl"], "session": ["other"]}
+        databases = ["trawl"]
+        kept = {"gone": True, "databases": databases, "session": ["other"]}
         self.assertEqual(self.out["wiped"]["false"], {**kept, "local": ["jeb-countries", "trawl-look", "trawl-shade", "trawl-light", "trawl-tour-offered", "other"]})
         self.assertEqual(self.out["wiped"]["true"], {**kept, "local": ["other"]})
         self.assertTrue(self.out["wipedOff"])  # storage is off, so there was nothing
+        self.assertFalse(self.out["wipedStuck"], "one that stays is said")
 
     def test_permission_is_only_asked_for_after_a_click(self):
         self.assertEqual(self.out["allowed"], {"open": True, "quiet": False, "askedQuietly": 0, "yes": True, "no": False})

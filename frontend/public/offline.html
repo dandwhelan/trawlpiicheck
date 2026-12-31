@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-WCeVpFCYjLGGqUtb88ArmNHojVwKJOw8VguSRmVNIZY=' 'sha256-4pk6PuxKPTOoQk5FcmyCT3zKRvQ5Clr6L6oq+wLFxhQ=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-jWerX9ZiMQx797uIVcdrIXQ/JgeL23mQ8omFPpxOH8M=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-eOv3eKnUjYt0JwXMHFw8Gxold7ldlo9Dtwf6SRDumKA='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UfRUy+rg1W2lk0BCUavZkdmwHW+KXJ3DQnNY3w6JcYU=' 'sha256-WCeVpFCYjLGGqUtb88ArmNHojVwKJOw8VguSRmVNIZY=' 'sha256-4pk6PuxKPTOoQk5FcmyCT3zKRvQ5Clr6L6oq+wLFxhQ=' 'sha256-EESdrW0FEtarX0DGbcWZu8G6P5oDpcMxgvw+JmqlNac=' 'sha256-jWerX9ZiMQx797uIVcdrIXQ/JgeL23mQ8omFPpxOH8M=' 'sha256-HqjDFJkCowHGP4HqPJRoPWTYS7DHzjPfQ4dSBIVRiYU='; style-src 'sha256-VtEXWZ4ej0Fc7RnDnhH4oQAYDv9z7oeM8obTa/IjBcY='; worker-src blob:; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -261,6 +261,8 @@ table.files { table-layout:fixed; width:100%; border-collapse:separate; border-s
 .tour-offer { position:fixed; z-index:40; right:18px; bottom:52px; width:min(340px, calc(100vw - 36px)); background:var(--raise); border:1px solid var(--line); border-left:6px solid var(--accent); border-radius:12px; box-shadow:var(--shadow); padding:14px 16px 12px; } .tour-offer p { margin:4px 0 12px; line-height:1.4; color:var(--soft); }
 .menu { position:relative; } .menu summary { list-style:none; display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; cursor:pointer; white-space:nowrap; } .menu summary::-webkit-details-marker { display:none; } .menu summary:hover, .menu[open] summary, .titlebar > button:hover { background:var(--pick); }
 .menu-list { position:absolute; right:0; top:calc(100% + 4px); z-index:20; background:var(--raise); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); padding:6px; width:290px; } .menu-list > * { display:block; width:100%; padding:9px 12px; border-radius:8px; color:inherit; text-decoration:none; } .menu-list > *:hover { background:var(--hover); } .menu-list small { display:block; }
+/* A long menu scrolls by itself: its last lines were under the edge of a small window. */
+.titlebar .menu-list { max-height:calc(100dvh - 66px); overflow-y:auto; overscroll-behavior:contain; }
 .titlebar > button { display:flex; align-items:center; gap:8px; padding:7px 13px; border-radius:9px; white-space:nowrap; }
 .look-flip { display:flex; align-items:center; gap:8px; padding:8px 11px; border-radius:9px; white-space:nowrap; } .look-flip:hover { background:var(--pick); } .titlebar .look-flip span { display:none; }
 .menu.look-more { position:static; } .menu.look-more summary { padding:8px 3px; margin-left:-7px; color:var(--soft); } .look-more .icon { width:16px; height:20px; }
